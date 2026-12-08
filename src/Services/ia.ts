@@ -34,6 +34,70 @@ export async function gerarTexto(prompt: string): Promise<string> {
 }
 
 /**
+ * Normalização para comparar nomes de ingredientes e alergias: tira
+ * acentos, emojis e pontuação, deixa minúsculo e colapsa espaços.
+ * "🍞 Glúten" vira "gluten"; "canela em pó" vira "canela em po".
+ */
+export function normalizarTexto(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escaparRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Devolve o alergênico do perfil encontrado no texto, ou null.
+ * Comparação por palavra (não substring crua): "canela" barra "canela em
+ * pó" e "banana com canela", mas "ovo" NÃO barra "novo" — e "ovos" é
+ * barrado por "ovo". Alergias compostas ("frutos do mar") precisam
+ * aparecer na mesma ordem.
+ */
+export function contemAlergenico(
+  texto: string,
+  alergias: string[],
+): string | null {
+  const normalizado = normalizarTexto(texto);
+  if (!normalizado) return null;
+  for (const alergia of alergias) {
+    const tokens = normalizarTexto(alergia).split(" ").filter(Boolean);
+    if (tokens.length === 0) continue;
+    const padrao = tokens
+      .map((t) => `\\b${escaparRegex(t)}\\w*`)
+      .join("\\s+");
+    if (new RegExp(padrao).test(normalizado)) return alergia;
+  }
+  return null;
+}
+
+/**
+ * Linha de dieta para os prompts. Quando o perfil não tem dieta, diz
+ * EXPLICITAMENTE que não há restrição — o modelo não pode assumir
+ * vegano, vegetariano, sem glúten ou qualquer outra dieta por conta
+ * própria. (Antes, com o perfil vazio, o prompt não dizia nada sobre
+ * dieta e o modelo inventava rótulos como "vegana e sem glúten".)
+ */
+export function infoDieta(perfil: PerfilUsuario | null): string {
+  if (perfil?.dietas?.length) {
+    return `\nDieta: ${perfil.dietas.join(", ")}`;
+  }
+  return `\nDieta: nenhuma restrição — não assuma dieta vegana, vegetariana, sem glúten, sem lactose ou qualquer outra; crie a receita normalmente com os ingredientes informados.`;
+}
+
+/** Linha de alergias para os prompts (vazia quando não há alergias). */
+export function infoAlergias(perfil: PerfilUsuario | null): string {
+  return perfil?.alergias?.length
+    ? `\nAlergias (EVITAR a qualquer custo — NÃO use estes ingredientes em nenhuma parte da receita): ${perfil.alergias.join(", ")}`
+    : "";
+}
+
+/**
  * Instrução para o prompt de geração de receita: pede que a IA termine a
  * resposta com uma linha estruturada de macros estimados por porção, no
  * formato exato:
@@ -183,12 +247,6 @@ export async function gerarQuaseLa(opcoes: {
   if (disponiveis.length === 0) return [];
 
   const listaDisponiveis = disponiveis.join(", ");
-  const dietaInfo = perfil?.dietas?.length
-    ? `\nDieta: ${perfil.dietas.join(", ")}`
-    : "";
-  const alergiaInfo = perfil?.alergias?.length
-    ? `\nAlergias (EVITAR a qualquer custo): ${perfil.alergias.join(", ")}`
-    : "";
   const nivelInfo = perfil?.nivel
     ? `\nNível na cozinha: ${perfil.nivel}`
     : "";
@@ -201,7 +259,7 @@ export async function gerarQuaseLa(opcoes: {
         })()
       : "";
 
-  const prompt = `Você é um chef criativo. O usuário tem em casa estes ingredientes: ${listaDisponiveis}.${dietaInfo}${alergiaInfo}${nivelInfo}${fitInfo}
+  const prompt = `Você é um chef criativo. O usuário tem em casa estes ingredientes: ${listaDisponiveis}.${infoDieta(perfil)}${infoAlergias(perfil)}${nivelInfo}${fitInfo}
 
 Sugira 3 receitas que ele conseguiria fazer comprando APENAS 1, 2 ou no máximo 3 ingredientes a mais. Para cada receita, use EXATAMENTE este formato, sem negrito, sem markdown e sem texto fora dele (uma receita por bloco, separadas por uma linha com ---):
 
@@ -218,5 +276,115 @@ NUTRIÇÃO: 250 kcal | P: 15g | C: 30g | G: 8g
 Regras: em TEM liste SOMENTE ingredientes da lista dele; em FALTA, de 1 a 3 ingredientes no máximo; prefira receitas simples e brasileiras; ajuste os números da linha NUTRIÇÃO para cada receita (estimativa por porção).`;
 
   const texto = await gerarTexto(prompt);
-  return extrairQuaseLa(texto);
+  const sugestoes = extrairQuaseLa(texto);
+  // Filtro do lado do app (o prompt sozinho não basta — a IA pode ignorar
+  // a lista de alergias): descarta qualquer sugestão que mencione um
+  // alergênico no nome ou nos ingredientes.
+  const alergias = perfil?.alergias ?? [];
+  if (alergias.length === 0) return sugestoes;
+  return sugestoes.filter(
+    (s) =>
+      !contemAlergenico(
+        `${s.nome} ${s.tem.join(" ")} ${s.faltam.join(" ")}`,
+        alergias,
+      ),
+  );
+}
+
+// ─── Opções de receita ────────────────────────────────────────────────────
+// A geração normal devolvia UMA receita pronta, sem escolha. Agora pede 3
+// opções curtas (título, descrição, tempo, macros) e o usuário escolhe uma
+// para ver a receita completa — que é gerada depois, com gerarReceita().
+// Opções que mencionam um alergênico do perfil são descartadas aqui.
+
+export type OpcaoReceita = {
+  titulo: string;
+  descricao: string;
+  tempo?: string;
+  nutricao?: MacrosPorcao;
+};
+
+const MAX_OPCOES = 3;
+
+/** Extrai as opções do texto da IA; descarta blocos sem título. */
+export function extrairOpcoesReceita(texto: string): OpcaoReceita[] {
+  const blocos = texto
+    .split(/^\s*---+\s*$/m)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const opcoes: OpcaoReceita[] = [];
+
+  for (const bloco of blocos) {
+    const titulo = bloco.match(/OP[ÇC][ÃA]O:\s*(.+)/i)?.[1]?.trim();
+    if (!titulo) continue;
+    const descricao =
+      bloco.match(/DESCRI[ÇC][ÃA]O:\s*(.+)/i)?.[1]?.trim() ?? "";
+    const tempo = bloco.match(/TEMPO:\s*(.+)/i)?.[1]?.trim();
+    const nutricao = extrairNutricao(bloco);
+    opcoes.push({
+      titulo,
+      descricao,
+      ...(tempo ? { tempo } : {}),
+      ...(nutricao ? { nutricao } : {}),
+    });
+    if (opcoes.length >= MAX_OPCOES) break;
+  }
+  return opcoes;
+}
+
+/**
+ * Pede ao Gemini 3 opções de receita a partir dos ingredientes disponíveis.
+ * Reaproveita as mesmas regras da geração: respeita dieta, alergias, nível
+ * e Modo Fit do perfil. Opções com alergênicos são descartadas no app.
+ */
+export async function gerarOpcoesReceita(opcoes: {
+  ingredientes: string[];
+  vencer: string[];
+  refeicao: string;
+  perfil: PerfilUsuario | null;
+}): Promise<OpcaoReceita[]> {
+  const { ingredientes, vencer, refeicao, perfil } = opcoes;
+  if (ingredientes.length === 0 && vencer.length === 0) return [];
+
+  const listaIngredientes = ingredientes.join(", ");
+  const listaVencer = vencer.length
+    ? `\nIngredientes perto do vencimento (priorizar): ${vencer.join(", ")}`
+    : "";
+  const nivelInfo = perfil?.nivel
+    ? `\nNível na cozinha: ${perfil.nivel}`
+    : "";
+  const nomeUsuario = perfil?.nome ? ` para ${perfil.nome}` : "";
+  const fit = perfil?.fit;
+  const fitInfo =
+    fit && perfilFitCompleto(fit)
+      ? (() => {
+          const metas = calcularMetas(fit);
+          return `\nModo Fit: prefira opções adequadas a quem quer ${fit.objetivo === "perder" ? "perder peso" : fit.objetivo === "ganhar" ? "ganhar peso" : "manter o peso"} — meta diária de ${metas.metaKcal} kcal. Prefira porções com no máximo 35% da meta diária e pelo menos 20 g de proteína.`;
+        })()
+      : "";
+
+  const prompt = `Você é um chef criativo. Sugira 3 opções de receita deliciosas${nomeUsuario} usando principalmente estes ingredientes: ${listaIngredientes}${listaVencer}${infoDieta(perfil)}${infoAlergias(perfil)}${nivelInfo}${fitInfo}
+Refeição: ${refeicao}
+
+Responda SOMENTE com as 3 opções, uma por bloco, no formato EXATO abaixo (sem negrito, sem markdown, sem texto fora dele):
+
+OPÇÃO: Nome da receita
+DESCRIÇÃO: uma frase curta sobre o prato
+TEMPO: 30 min
+NUTRIÇÃO: 320 kcal | P: 28g | C: 25g | G: 12g
+---
+OPÇÃO: Outra receita
+DESCRIÇÃO: uma frase curta sobre o prato
+TEMPO: 20 min
+NUTRIÇÃO: 250 kcal | P: 15g | C: 30g | G: 8g
+
+Regras: use principalmente os ingredientes informados; cada opção deve ser um prato diferente; ajuste os números da linha NUTRIÇÃO para cada opção (estimativa por porção).`;
+
+  const texto = await gerarTexto(prompt);
+  const todas = extrairOpcoesReceita(texto);
+  const alergias = perfil?.alergias ?? [];
+  if (alergias.length === 0) return todas;
+  return todas.filter(
+    (o) => !contemAlergenico(`${o.titulo} ${o.descricao}`, alergias),
+  );
 }
