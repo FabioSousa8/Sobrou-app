@@ -7,14 +7,17 @@ import {
   useState,
 } from "react";
 import {
+  carregarComprasStorage,
   carregarFavoritosStorage,
   carregarPerfil,
+  ItemCompra,
   PerfilUsuario,
   ReceitaSalva,
+  salvarComprasStorage,
   salvarFavoritosStorage,
 } from "./storage";
 
-export type { ReceitaSalva };
+export type { ItemCompra, ReceitaSalva };
 
 export type Ingrediente = {
   nome: string;
@@ -46,6 +49,21 @@ export type AppState = {
     updates: Partial<ReceitaSalva>
   ) => Promise<void>;
 
+  /** Lista de compras ("Quase lá" → "Quero fazer"). */
+  compras: ItemCompra[];
+  /** Adiciona nomes à lista, sem duplicar itens já presentes (comprados ou não). Retorna quantos foram adicionados. */
+  adicionarCompras: (nomes: string[], origem?: string) => Promise<number>;
+  alternarComprado: (id: string) => Promise<void>;
+  removerCompra: (id: string) => Promise<void>;
+  limparComprados: () => Promise<void>;
+  /**
+   * Move um item comprado para a geladeira: remove da lista e o coloca na
+   * fila `paraGeladeira`, que a tela da geladeira consome ao abrir.
+   */
+  moverCompraParaGeladeira: (id: string) => Promise<void>;
+  paraGeladeira: string[];
+  consumirParaGeladeira: () => void;
+
   ultimaReceita: string;
   setUltimaReceita: (v: string) => void;
 };
@@ -61,19 +79,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [refeicaoSessao, setRefeicaoSessao] = useState("almoço");
   const [historico, setHistorico] = useState<string[]>([]);
   const [favoritos, setFavoritos] = useState<ReceitaSalva[]>([]);
+  const [compras, setCompras] = useState<ItemCompra[]>([]);
+  const [paraGeladeira, setParaGeladeira] = useState<string[]>([]);
   const [ultimaReceita, setUltimaReceita] = useState("");
 
   useEffect(() => {
-    Promise.all([carregarPerfil(), carregarFavoritosStorage()]).then(
-      ([p, favs]) => {
-        if (p) {
-          setPerfilState(p);
-          setRefeicaoSessao(p.refeicaoPreferida || "almoço");
-        }
-        setFavoritos(favs);
-        setPerfilCarregado(true);
+    Promise.all([
+      carregarPerfil(),
+      carregarFavoritosStorage(),
+      carregarComprasStorage(),
+    ]).then(([p, favs, comp]) => {
+      if (p) {
+        setPerfilState(p);
+        setRefeicaoSessao(p.refeicaoPreferida || "almoço");
       }
-    );
+      setFavoritos(favs);
+      setCompras(comp);
+      setPerfilCarregado(true);
+    });
   }, []);
 
   function setPerfil(p: PerfilUsuario) {
@@ -104,6 +127,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await salvarFavoritosStorage(novaLista);
   }
 
+  function normalizarNome(nome: string): string {
+    return nome.trim().toLowerCase();
+  }
+
+  async function adicionarCompras(
+    nomes: string[],
+    origem?: string
+  ): Promise<number> {
+    const existentes = new Set(compras.map((c) => normalizarNome(c.nome)));
+    const novos: ItemCompra[] = [];
+    for (const nome of nomes) {
+      const limpo = nome.trim();
+      if (!limpo || existentes.has(normalizarNome(limpo))) continue;
+      existentes.add(normalizarNome(limpo));
+      novos.push({
+        id: `${Date.now()}-${novos.length}`,
+        nome: limpo,
+        comprado: false,
+        ...(origem ? { origem } : {}),
+        adicionadoEm: new Date().toISOString(),
+      });
+    }
+    if (novos.length === 0) return 0;
+    const novaLista = [...compras, ...novos];
+    setCompras(novaLista);
+    await salvarComprasStorage(novaLista);
+    return novos.length;
+  }
+
+  async function alternarComprado(id: string): Promise<void> {
+    const novaLista = compras.map((c) =>
+      c.id === id ? { ...c, comprado: !c.comprado } : c
+    );
+    setCompras(novaLista);
+    await salvarComprasStorage(novaLista);
+  }
+
+  async function removerCompra(id: string): Promise<void> {
+    const novaLista = compras.filter((c) => c.id !== id);
+    setCompras(novaLista);
+    await salvarComprasStorage(novaLista);
+  }
+
+  async function limparComprados(): Promise<void> {
+    const novaLista = compras.filter((c) => !c.comprado);
+    setCompras(novaLista);
+    await salvarComprasStorage(novaLista);
+  }
+
+  async function moverCompraParaGeladeira(id: string): Promise<void> {
+    const item = compras.find((c) => c.id === id);
+    if (!item) return;
+    const novaLista = compras.filter((c) => c.id !== id);
+    setCompras(novaLista);
+    await salvarComprasStorage(novaLista);
+    setParaGeladeira((atual) =>
+      atual.some((n) => normalizarNome(n) === normalizarNome(item.nome))
+        ? atual
+        : [...atual, item.nome]
+    );
+  }
+
+  function consumirParaGeladeira(): void {
+    setParaGeladeira([]);
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -124,6 +213,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         salvarFavorito,
         removerFavorito,
         atualizarFavorito,
+        compras,
+        adicionarCompras,
+        alternarComprado,
+        removerCompra,
+        limparComprados,
+        moverCompraParaGeladeira,
+        paraGeladeira,
+        consumirParaGeladeira,
         ultimaReceita,
         setUltimaReceita,
       }}

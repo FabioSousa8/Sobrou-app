@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { AppProvider } from "../Services/AppContext";
+import { AppProvider, useApp } from "../Services/AppContext";
 
 function HamburgerMenu() {
   const [visible, setVisible] = useState(false);
@@ -78,70 +78,90 @@ function HamburgerMenu() {
 export default function Layout() {
   return (
     <AppProvider>
-      <Tabs
-        screenOptions={{
-          headerStyle: { backgroundColor: "#1a1a1a" },
-          headerTintColor: "#fff",
-          tabBarStyle: { backgroundColor: "#1a1a1a", borderTopColor: "#333" },
-          tabBarActiveTintColor: "#4CAF50",
-          tabBarInactiveTintColor: "#888",
-          headerRight: () => <HamburgerMenu />,
-        }}
-      >
-        <Tabs.Screen
-          name="index"
-          options={{ href: null, headerShown: false }}
-        />
-        <Tabs.Screen name="onboarding" options={{ href: null }} />
-
-        {/* Telas do menu hamburguer: ficam fora das abas mas têm header */}
-        <Tabs.Screen
-          name="meu-perfil"
-          options={{
-            href: null,
-            title: "Meu perfil",
-            tabBarStyle: { display: "none" },
-          }}
-        />
-        <Tabs.Screen
-          name="sobre"
-          options={{
-            href: null,
-            title: "Sobre o Sobrou?",
-            tabBarStyle: { display: "none" },
-          }}
-        />
-        <Tabs.Screen
-          name="modo-fit"
-          options={{
-            href: null,
-            title: "Modo Fit",
-            tabBarStyle: { display: "none" },
-          }}
-        />
-
-        {/* Abas principais */}
-        <Tabs.Screen
-          name="geladeira"
-          options={{
-            title: "Geladeira",
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="snow-outline" size={size} color={color} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="favoritos"
-          options={{
-            title: "Salvos",
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="star-outline" size={size} color={color} />
-            ),
-          }}
-        />
-
-      </Tabs>
+      <Abas />
     </AppProvider>
+  );
+}
+
+/** Abas dentro do AppProvider: o badge da aba Compras lê a lista. */
+function Abas() {
+  const { compras } = useApp();
+  const pendentes = compras.filter((c) => !c.comprado).length;
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerStyle: { backgroundColor: "#1a1a1a" },
+        headerTintColor: "#fff",
+        tabBarStyle: { backgroundColor: "#1a1a1a", borderTopColor: "#333" },
+        tabBarActiveTintColor: "#4CAF50",
+        tabBarInactiveTintColor: "#888",
+        headerRight: () => <HamburgerMenu />,
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{ href: null, headerShown: false }}
+      />
+      <Tabs.Screen name="onboarding" options={{ href: null }} />
+
+      {/* Telas do menu hamburguer: ficam fora das abas mas têm header */}
+      <Tabs.Screen
+        name="meu-perfil"
+        options={{
+          href: null,
+          title: "Meu perfil",
+          tabBarStyle: { display: "none" },
+        }}
+      />
+      <Tabs.Screen
+        name="sobre"
+        options={{
+          href: null,
+          title: "Sobre o Sobrou?",
+          tabBarStyle: { display: "none" },
+        }}
+      />
+      <Tabs.Screen
+        name="modo-fit"
+        options={{
+          href: null,
+          title: "Modo Fit",
+          tabBarStyle: { display: "none" },
+        }}
+      />
+
+      {/* Abas principais */}
+      <Tabs.Screen
+        name="geladeira"
+        options={{
+          title: "Geladeira",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="snow-outline" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="favoritos"
+        options={{
+          title: "Salvos",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="star-outline" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="compras"
+        options={{
+          title: "Compras",
+          tabBarBadge: pendentes > 0 ? pendentes : undefined,
+          tabBarBadgeStyle: { backgroundColor: "#4CAF50" },
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="cart-outline" size={size} color={color} />
+          ),
+        }}
+      />
+    </Tabs>
   );
 }
 

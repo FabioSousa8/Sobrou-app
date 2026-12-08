@@ -1,6 +1,7 @@
 // src/app/geladeira.tsx
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -24,7 +25,12 @@ import {
   perfilFitCompleto,
   receitaEhFit,
 } from "../Services/fit";
-import { gerarReceita as gerarReceitaIA, identificarIngredientes } from "../Services/ia";
+import {
+  gerarQuaseLa as gerarQuaseLaIA,
+  gerarReceita as gerarReceitaIA,
+  identificarIngredientes,
+  SugestaoQuaseLa,
+} from "../Services/ia";
 
 type IngredienteLocal = {
   nome: string;
@@ -32,8 +38,15 @@ type IngredienteLocal = {
 };
 
 export default function Geladeira() {
-  const { perfil, salvarFavorito, refeicaoSessao, setRefeicaoSessao } =
-    useApp();
+  const {
+    perfil,
+    salvarFavorito,
+    refeicaoSessao,
+    setRefeicaoSessao,
+    adicionarCompras,
+    paraGeladeira,
+    consumirParaGeladeira,
+  } = useApp();
 
   const [ingredientes, setIngredientes] = useState<IngredienteLocal[]>([]);
   const [vencer, setVencer] = useState<string[]>([]);
@@ -51,7 +64,31 @@ export default function Geladeira() {
   const [gerando, setGerando] = useState(false);
   const [receitaSalva, setReceitaSalva] = useState(false);
 
+  // "Quase lá": receitas a 1–3 ingredientes de distância
+  const [quaseLa, setQuaseLa] = useState<SugestaoQuaseLa[] | null>(null);
+  const [carregandoQuaseLa, setCarregandoQuaseLa] = useState(false);
+  const [erroQuaseLa, setErroQuaseLa] = useState("");
+  const [adicionadas, setAdicionadas] = useState<string[]>([]);
+
   const totalItens = ingredientes.length + vencer.length;
+
+  // Itens comprados que voltaram para a geladeira entram na lista local.
+  // O merge é adiado para um microtask para não chamar setState de forma
+  // síncrona dentro do efeito.
+  useEffect(() => {
+    if (paraGeladeira.length === 0) return;
+    const itens = paraGeladeira;
+    queueMicrotask(() => {
+      setIngredientes((atuais) => {
+        const nomes = new Set(atuais.map((i) => i.nome.toLowerCase()));
+        const novos = itens
+          .filter((n) => !nomes.has(n.toLowerCase()))
+          .map((nome) => ({ nome, quantidade: "médio" }));
+        return [...atuais, ...novos];
+      });
+      consumirParaGeladeira();
+    });
+  }, [paraGeladeira, consumirParaGeladeira]);
 
   const adicionarManual = () => {
     const nome = inputManual.trim();
@@ -154,6 +191,34 @@ export default function Geladeira() {
       setReceitaGerada(`Erro ao gerar receita: ${e.message}`);
     } finally {
       setGerando(false);
+    }
+  };
+
+  const buscarQuaseLa = async () => {
+    if (totalItens === 0) return;
+    setCarregandoQuaseLa(true);
+    setErroQuaseLa("");
+    try {
+      const disponiveis = [
+        ...ingredientes.map((i) => i.nome),
+        ...vencer,
+      ];
+      const sugestoes = await gerarQuaseLaIA({ disponiveis, perfil });
+      setQuaseLa(sugestoes);
+    } catch (e: any) {
+      setQuaseLa([]);
+      setErroQuaseLa(e.message || "Não foi possível buscar sugestões.");
+    } finally {
+      setCarregandoQuaseLa(false);
+    }
+  };
+
+  const handleQueroFazer = async (sugestao: SugestaoQuaseLa) => {
+    const adicionados = await adicionarCompras(sugestao.faltam, sugestao.nome);
+    if (adicionados > 0 || sugestao.faltam.length > 0) {
+      setAdicionadas((atual) =>
+        atual.includes(sugestao.nome) ? atual : [...atual, sugestao.nome]
+      );
     }
   };
 
@@ -312,6 +377,106 @@ export default function Geladeira() {
             <Text style={styles.vazio}>Nenhum ingrediente a vencer.</Text>
           )}
         </View>
+
+        {/* ─── Quase lá ─── */}
+        <Text style={styles.secaoTitulo}>✨ Quase lá</Text>
+        <Text style={styles.secaoSub}>
+          Receitas que você faria comprando só mais 1, 2 ou 3 ingredientes
+        </Text>
+
+        {totalItens === 0 ? (
+          <Text style={styles.vazio}>
+            Adicione ingredientes acima para ver sugestões.
+          </Text>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={styles.btnQuaseLa}
+              onPress={buscarQuaseLa}
+              disabled={carregandoQuaseLa}
+            >
+              {carregandoQuaseLa ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.btnQuaseLaTexto}>
+                  🔍 Ver receitas quase lá
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            {erroQuaseLa ? (
+              <Text style={styles.erro}>{erroQuaseLa}</Text>
+            ) : null}
+
+            {quaseLa !== null && !carregandoQuaseLa && quaseLa.length === 0 ? (
+              <Text style={styles.vazio}>
+                Nenhuma sugestão por enquanto — tente adicionar mais
+                ingredientes.
+              </Text>
+            ) : null}
+
+            {quaseLa?.map((sugestao) => {
+              const jaAdicionada = adicionadas.includes(sugestao.nome);
+              const ehFit =
+                sugestao.nutricao &&
+                perfil?.fit &&
+                perfilFitCompleto(perfil.fit) &&
+                receitaEhFit(
+                  sugestao.nutricao,
+                  calcularMetas(perfil.fit),
+                );
+              return (
+                <View key={sugestao.nome} style={styles.cardQuaseLa}>
+                  <View style={styles.quaseLaTopo}>
+                    <Text style={styles.quaseLaNome}>{sugestao.nome}</Text>
+                    {ehFit ? (
+                      <View style={styles.seloFit}>
+                        <Text style={styles.seloFitTexto}>💪 Fit</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.quaseLaTem}>
+                    ✅ Você tem: {sugestao.tem.join(", ")}
+                  </Text>
+                  <Text style={styles.quaseLaFalta}>
+                    🛒 Falta: {sugestao.faltam.join(", ")}
+                  </Text>
+                  {sugestao.nutricao ? (
+                    <Text style={styles.quaseLaNutricao}>
+                      📊 Por porção: {sugestao.nutricao.kcal} kcal · P{" "}
+                      {sugestao.nutricao.proteinaG}g · C{" "}
+                      {sugestao.nutricao.carboG}g · G{" "}
+                      {sugestao.nutricao.gorduraG}g
+                    </Text>
+                  ) : null}
+                  {jaAdicionada ? (
+                    <View style={styles.quaseLaAdicionada}>
+                      <Text style={styles.quaseLaAdicionadaTexto}>
+                        ✅ Na lista de compras
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => router.replace("/compras" as any)}
+                      >
+                        <Text style={styles.quaseLaVerLista}>
+                          Ver lista →
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.btnQueroFazer}
+                      onPress={() => handleQueroFazer(sugestao)}
+                    >
+                      <Text style={styles.btnQueroFazerTexto}>
+                        Quero fazer — adicionar falta à lista
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              );
+            })}
+          </>
+        )}
 
         <View style={{ height: 120 }} />
       </ScrollView>
@@ -523,6 +688,63 @@ const styles = StyleSheet.create({
   tagVencer: { borderColor: "#FF9800" },
   tagText: { color: "#ddd", fontSize: 13 },
   vazio: { color: "#555", fontSize: 13, fontStyle: "italic" },
+  erro: { color: "#ff6b6b", fontSize: 13, marginTop: 8 },
+  btnQuaseLa: {
+    backgroundColor: "#1a1a1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 14,
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  btnQuaseLaTexto: { color: "#4CAF50", fontSize: 15, fontWeight: "700" },
+  cardQuaseLa: {
+    backgroundColor: "#1a1a1a",
+    borderWidth: 1,
+    borderColor: "#333",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 10,
+  },
+  quaseLaTopo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
+  },
+  quaseLaNome: { color: "#fff", fontSize: 16, fontWeight: "700", flex: 1 },
+  quaseLaTem: { color: "#aaa", fontSize: 13, lineHeight: 19 },
+  quaseLaFalta: {
+    color: "#FFB74D",
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  quaseLaNutricao: { color: "#888", fontSize: 12, marginTop: 6 },
+  btnQueroFazer: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 12,
+    alignItems: "center",
+    marginTop: 12,
+  },
+  btnQueroFazerTexto: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  quaseLaAdicionada: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 12,
+    backgroundColor: "#1a3d1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 12,
+  },
+  quaseLaAdicionadaTexto: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  quaseLaVerLista: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
   footer: {
     position: "absolute",
     bottom: 0,
