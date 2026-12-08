@@ -51,15 +51,10 @@ function HamburgerMenu() {
 
             <TouchableOpacity
               style={styles.menuItem}
-              onPress={() => setVisible(false)}
+              onPress={() => navegar("/modo-fit")}
             >
-              <Ionicons name="star-outline" size={20} color="#ccc" />
-              <View style={styles.menuItemRow}>
-                <Text style={styles.menuText}>Modo Fit Premium</Text>
-                <View style={styles.badgeEmBreve}>
-                  <Text style={styles.badgeText}>Em breve</Text>
-                </View>
-              </View>
+              <Ionicons name="fitness-outline" size={20} color="#ccc" />
+              <Text style={styles.menuText}>Modo Fit</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -113,6 +108,14 @@ export default function Layout() {
           options={{
             href: null,
             title: "Sobre o Sobrou?",
+            tabBarStyle: { display: "none" },
+          }}
+        />
+        <Tabs.Screen
+          name="modo-fit"
+          options={{
+            href: null,
+            title: "Modo Fit",
             tabBarStyle: { display: "none" },
           }}
         />
@@ -176,23 +179,8 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 12,
   },
-  menuItemRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
   menuText: {
     color: "#ccc",
     fontSize: 15,
-  },
-  badgeEmBreve: {
-    backgroundColor: "#333",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    color: "#888",
-    fontSize: 11,
   },
 });

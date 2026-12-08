@@ -12,6 +12,13 @@ import {
   View,
 } from "react-native";
 import { useApp } from "../Services/AppContext";
+import {
+  ATIVIDADES,
+  OBJETIVOS,
+  PerfilFit,
+  perfilFitCompleto,
+  SEXOS,
+} from "../Services/fit";
 import { salvarPerfil } from "../Services/storage";
 
 const DIETAS = [
@@ -57,6 +64,22 @@ export default function MeuPerfil() {
     perfil?.comidasFavoritas || "",
   );
 
+  // Modo Fit — campos em string (TextInput); vazios = sem Modo Fit
+  const [fitSexo, setFitSexo] = useState(perfil?.fit?.sexo || "");
+  const [fitIdade, setFitIdade] = useState(
+    perfil?.fit?.idade ? String(perfil.fit.idade) : "",
+  );
+  const [fitPeso, setFitPeso] = useState(
+    perfil?.fit?.pesoKg ? String(perfil.fit.pesoKg) : "",
+  );
+  const [fitAltura, setFitAltura] = useState(
+    perfil?.fit?.alturaCm ? String(perfil.fit.alturaCm) : "",
+  );
+  const [fitAtividade, setFitAtividade] = useState(
+    perfil?.fit?.atividade || "",
+  );
+  const [fitObjetivo, setFitObjetivo] = useState(perfil?.fit?.objetivo || "");
+
   // Sincroniza se o contexto terminar de carregar depois que a tela montou
   useEffect(() => {
     if (!perfil) return;
@@ -66,6 +89,12 @@ export default function MeuPerfil() {
     setNivel(perfil.nivel || "iniciante");
     setRefeicaoPreferida(perfil.refeicaoPreferida || "almoço");
     setComidasFavoritas(perfil.comidasFavoritas || "");
+    setFitSexo(perfil.fit?.sexo || "");
+    setFitIdade(perfil.fit?.idade ? String(perfil.fit.idade) : "");
+    setFitPeso(perfil.fit?.pesoKg ? String(perfil.fit.pesoKg) : "");
+    setFitAltura(perfil.fit?.alturaCm ? String(perfil.fit.alturaCm) : "");
+    setFitAtividade(perfil.fit?.atividade || "");
+    setFitObjetivo(perfil.fit?.objetivo || "");
   }, [perfil]);
 
   function toggleDieta(val: string) {
@@ -85,6 +114,34 @@ export default function MeuPerfil() {
       Alert.alert("Nome obrigatório", "Por favor, insira seu nome.");
       return;
     }
+    // Modo Fit: tudo vazio = sem Modo Fit; parcial = pede pra completar
+    const fitPreenchido = [
+      fitSexo,
+      fitIdade,
+      fitPeso,
+      fitAltura,
+      fitAtividade,
+      fitObjetivo,
+    ].some((v) => v.trim() !== "");
+    let fit: PerfilFit | undefined;
+    if (fitPreenchido) {
+      const candidato: PerfilFit = {
+        sexo: fitSexo as PerfilFit["sexo"],
+        idade: parseInt(fitIdade, 10),
+        pesoKg: parseFloat(fitPeso.replace(",", ".")),
+        alturaCm: parseFloat(fitAltura.replace(",", ".")),
+        atividade: fitAtividade as PerfilFit["atividade"],
+        objetivo: fitObjetivo as PerfilFit["objetivo"],
+      };
+      if (!perfilFitCompleto(candidato)) {
+        Alert.alert(
+          "Modo Fit incompleto",
+          "Preencha sexo, idade, peso, altura, atividade e objetivo — ou deixe todos em branco para não usar o Modo Fit.",
+        );
+        return;
+      }
+      fit = candidato;
+    }
     const perfilAtualizado = {
       nome,
       dietas,
@@ -92,6 +149,7 @@ export default function MeuPerfil() {
       nivel,
       refeicaoPreferida,
       comidasFavoritas,
+      ...(fit ? { fit } : {}),
     };
     await salvarPerfil(perfilAtualizado);
     setPerfil(perfilAtualizado);
@@ -232,6 +290,118 @@ export default function MeuPerfil() {
           />
         </View>
 
+        <View style={styles.card}>
+          <Text style={styles.cardTitulo}>💪 Modo Fit</Text>
+          <Text style={styles.cardDica}>
+            Preencha para calcular suas metas de calorias e macros
+            (Mifflin-St Jeor). Deixe em branco se não quiser usar.
+          </Text>
+
+          <Text style={styles.cardLabel}>Sexo</Text>
+          <View style={styles.chipWrap}>
+            {SEXOS.map((s) => (
+              <TouchableOpacity
+                key={s.val}
+                style={[styles.chip, fitSexo === s.val && styles.chipSelGreen]}
+                onPress={() => setFitSexo(s.val)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    fitSexo === s.val && styles.chipTextGreen,
+                  ]}
+                >
+                  {s.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={styles.numRow}>
+            <View style={styles.numField}>
+              <Text style={styles.cardLabel}>Idade (anos)</Text>
+              <TextInput
+                style={styles.input}
+                value={fitIdade}
+                onChangeText={(v) => setFitIdade(v.replace(/[^0-9]/g, ""))}
+                placeholder="37"
+                placeholderTextColor="#555"
+                keyboardType="number-pad"
+              />
+            </View>
+            <View style={styles.numField}>
+              <Text style={styles.cardLabel}>Peso (kg)</Text>
+              <TextInput
+                style={styles.input}
+                value={fitPeso}
+                onChangeText={(v) =>
+                  setFitPeso(v.replace(/[^0-9.,]/g, ""))
+                }
+                placeholder="80"
+                placeholderTextColor="#555"
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={styles.numField}>
+              <Text style={styles.cardLabel}>Altura (cm)</Text>
+              <TextInput
+                style={styles.input}
+                value={fitAltura}
+                onChangeText={(v) => setFitAltura(v.replace(/[^0-9]/g, ""))}
+                placeholder="175"
+                placeholderTextColor="#555"
+                keyboardType="number-pad"
+              />
+            </View>
+          </View>
+
+          <Text style={styles.cardLabel}>Nível de atividade</Text>
+          <View style={styles.chipWrap}>
+            {ATIVIDADES.map((a) => (
+              <TouchableOpacity
+                key={a.val}
+                style={[
+                  styles.chip,
+                  fitAtividade === a.val && styles.chipSelGreen,
+                ]}
+                onPress={() => setFitAtividade(a.val)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    fitAtividade === a.val && styles.chipTextGreen,
+                  ]}
+                >
+                  {a.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={styles.cardLabel}>Objetivo</Text>
+          <View style={styles.chipWrap}>
+            {OBJETIVOS.map((o) => (
+              <TouchableOpacity
+                key={o.val}
+                style={[
+                  styles.chip,
+                  fitObjetivo === o.val && styles.chipSelGreen,
+                ]}
+                onPress={() => setFitObjetivo(o.val)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    fitObjetivo === o.val && styles.chipTextGreen,
+                  ]}
+                >
+                  {o.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
         <TouchableOpacity style={styles.salvarBtn} onPress={salvar}>
           <Text style={styles.salvarBtnText}>💾 Salvar alterações</Text>
         </TouchableOpacity>
@@ -256,6 +426,15 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   cardDica: { fontSize: 13, color: "#888", marginBottom: 10 },
+  cardLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#aaa",
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  numRow: { flexDirection: "row", gap: 8 },
+  numField: { flex: 1 },
   input: {
     backgroundColor: "#111",
     borderWidth: 0.5,

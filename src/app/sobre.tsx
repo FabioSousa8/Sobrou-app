@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Link } from "expo-router";
 import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 const FUNCIONALIDADES = [
@@ -9,10 +10,10 @@ const FUNCIONALIDADES = [
   "Compartilhar receitas com amigos",
   "Adicionar anotações às receitas",
   "Perfil com dieta e alergias",
+  "Modo Fit com metas calóricas e macros",
 ];
 
 const EM_BREVE = [
-  "Modo Fit Premium com metas calóricas",
   "Lista de compras automática",
   "Histórico e estatísticas de cozinha",
   "Receitas por voz",
@@ -78,6 +79,14 @@ export default function Sobre() {
           </View>
         ))}
       </View>
+
+      {/* Link Modo Fit */}
+      <Link href="/modo-fit" asChild>
+        <TouchableOpacity style={styles.btnFit}>
+          <Ionicons name="fitness-outline" size={17} color="#fff" />
+          <Text style={styles.btnFitText}>Ver minhas metas do Modo Fit</Text>
+        </TouchableOpacity>
+      </Link>
 
       {/* Link */}
       <TouchableOpacity
@@ -154,6 +163,17 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   btnLinkText: { color: "#4CAF50", fontSize: 14 },
+  btnFit: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 24,
+  },
+  btnFitText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   rodape: {
     color: "#444",
     fontSize: 13,
