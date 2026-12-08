@@ -137,7 +137,7 @@ function Abas() {
         options={{
           title: "Geladeira",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="snow-outline" size={size} color={color} />
+            <Ionicons name="snow-outline" size={size} color={color as string | undefined} />
           ),
         }}
       />
@@ -146,7 +146,7 @@ function Abas() {
         options={{
           title: "Salvos",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="star-outline" size={size} color={color} />
+            <Ionicons name="star-outline" size={size} color={color as string | undefined} />
           ),
         }}
       />
@@ -157,7 +157,7 @@ function Abas() {
           tabBarBadge: pendentes > 0 ? pendentes : undefined,
           tabBarBadgeStyle: { backgroundColor: "#4CAF50" },
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="cart-outline" size={size} color={color} />
+            <Ionicons name="cart-outline" size={size} color={color as string | undefined} />
           ),
         }}
       />
