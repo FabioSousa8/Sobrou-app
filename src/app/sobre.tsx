@@ -49,7 +49,7 @@ export default function Sobre() {
         <View style={styles.techCard}>
           <Ionicons name="sparkles" size={20} color="#4CAF50" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.techNome}>Google Gemini 2.0 Flash</Text>
+            <Text style={styles.techNome}>Google Gemini 3.8 Flash</Text>
             <Text style={styles.techDesc}>
               Modelo de IA generativa de última geração para criação de receitas
               criativas e identificação de ingredientes por foto.

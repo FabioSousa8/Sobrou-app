@@ -3,7 +3,7 @@
 // A chave fica APENAS aqui, nunca no app
 
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
-const MODELO = "gemini-2.0-flash";
+const MODELO = "gemini-3.8-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`;
 
 export default async function handler(req, res) {
