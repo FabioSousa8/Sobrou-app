@@ -23,12 +23,17 @@ const DIETAS = [
   "📉 Low carb",
 ];
 
+// "Sem restrição" não é uma dieta: é a escolha explícita de não ter
+// restrição. Selecioná-la limpa qualquer dieta marcada — e nada vem
+// pré-marcado: sem escolha, nenhuma dieta é assumida na geração.
+const SEM_RESTRICAO = "✅ Sem restrição";
+
 const ALERGIAS = [
   "🥜 Amendoim",
   "🦐 Frutos do mar",
   "🥚 Ovo",
   "🫘 Soja",
-  "🟫 Glúten",
+  "🍞 Glúten",
   "🥛 Leite",
   "🌰 Nozes",
 ];
@@ -137,9 +142,28 @@ export default function Onboarding() {
             <Text style={styles.titulo}>🥗 Tipo de dieta</Text>
             <Text style={styles.subtitulo}>
               Você segue alguma dieta especial?{"\n"}
-              <Text style={styles.opcional}>(Opcional — pule se não se aplica)</Text>
+              <Text style={styles.opcional}>
+                (Opcional — toque em “Sem restrição” se você come de tudo; sem
+                escolha, nenhuma dieta é assumida)
+              </Text>
             </Text>
             <View style={styles.chips}>
+              <TouchableOpacity
+                style={[
+                  styles.chip,
+                  dietas.length === 0 && styles.chipAtivo,
+                ]}
+                onPress={() => setDietas([])}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    dietas.length === 0 && styles.chipTextAtivo,
+                  ]}
+                >
+                  {SEM_RESTRICAO}
+                </Text>
+              </TouchableOpacity>
               {DIETAS.map((d) => (
                 <TouchableOpacity
                   key={d}

@@ -38,6 +38,37 @@ const ALERGIAS = [
   "🥛 Leite",
   "🌰 Nozes",
 ];
+
+// "Sem restrição" não é uma dieta: é a escolha explícita de não ter
+// restrição. Selecioná-la limpa qualquer dieta marcada.
+const SEM_RESTRICAO = "✅ Sem restrição";
+
+/**
+ * Compara rótulos ignorando emoji e acento: "🟫 Glúten" (gravado pelo
+ * onboarding antigo) casa com "🍞 Glúten". Sem isso, alergias gravadas
+ * com outro emoji virariam "outras alergias" na tela de perfil.
+ */
+function normalizarRotulo(valor: string): string {
+  return valor
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Alergias do perfil que não estão nos chips fixos (ex.: canela). */
+function extrairOutrasAlergias(alergias: string[]): string {
+  return alergias
+    .filter(
+      (a) =>
+        !ALERGIAS.some(
+          (fixa) => normalizarRotulo(fixa) === normalizarRotulo(a),
+        ),
+    )
+    .join(", ");
+}
 const NIVEIS = [
   { label: "🔰 Iniciante", val: "iniciante" },
   { label: "🍳 Intermediário", val: "intermediário" },
@@ -56,6 +87,10 @@ export default function MeuPerfil() {
   const [nome, setNome] = useState(perfil?.nome || "");
   const [dietas, setDietas] = useState<string[]>(perfil?.dietas || []);
   const [alergias, setAlergias] = useState<string[]>(perfil?.alergias || []);
+  // Alergias fora dos chips fixos (ex.: canela) — editáveis em texto livre
+  const [outrasAlergias, setOutrasAlergias] = useState(() =>
+    extrairOutrasAlergias(perfil?.alergias || []),
+  );
   const [nivel, setNivel] = useState(perfil?.nivel || "iniciante");
   const [refeicaoPreferida, setRefeicaoPreferida] = useState(
     perfil?.refeicaoPreferida || "almoço",
@@ -86,6 +121,7 @@ export default function MeuPerfil() {
     setNome(perfil.nome || "");
     setDietas(perfil.dietas || []);
     setAlergias(perfil.alergias || []);
+    setOutrasAlergias(extrairOutrasAlergias(perfil.alergias || []));
     setNivel(perfil.nivel || "iniciante");
     setRefeicaoPreferida(perfil.refeicaoPreferida || "almoço");
     setComidasFavoritas(perfil.comidasFavoritas || "");
@@ -145,7 +181,23 @@ export default function MeuPerfil() {
     const perfilAtualizado = {
       nome,
       dietas,
-      alergias,
+      alergias: (() => {
+        const livres = outrasAlergias
+          .split(",")
+          .map((a) => a.trim())
+          .filter(Boolean);
+        const final = [...alergias];
+        for (const livre of livres) {
+          if (
+            !final.some(
+              (a) => normalizarRotulo(a) === normalizarRotulo(livre),
+            )
+          ) {
+            final.push(livre);
+          }
+        }
+        return final;
+      })(),
       nivel,
       refeicaoPreferida,
       comidasFavoritas,
@@ -180,7 +232,27 @@ export default function MeuPerfil() {
 
         <View style={styles.card}>
           <Text style={styles.cardTitulo}>🥗 Restrições alimentares</Text>
+          <Text style={styles.cardDica}>
+            Toque em “Sem restrição” se você come de tudo — sem escolha,
+            nenhuma dieta é assumida.
+          </Text>
           <View style={styles.chipWrap}>
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                dietas.length === 0 && styles.chipSelGreen,
+              ]}
+              onPress={() => setDietas([])}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  dietas.length === 0 && styles.chipTextGreen,
+                ]}
+              >
+                {SEM_RESTRICAO}
+              </Text>
+            </TouchableOpacity>
             {DIETAS.map((d) => (
               <TouchableOpacity
                 key={d}
@@ -223,6 +295,16 @@ export default function MeuPerfil() {
               </TouchableOpacity>
             ))}
           </View>
+          <Text style={styles.cardLabel}>
+            Outras alergias (separadas por vírgula):
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={outrasAlergias}
+            onChangeText={setOutrasAlergias}
+            placeholder="Ex: canela, pimenta, gergelim..."
+            placeholderTextColor="#555"
+          />
         </View>
 
         <View style={styles.card}>
