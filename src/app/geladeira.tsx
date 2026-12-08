@@ -18,7 +18,13 @@ import {
 } from "react-native";
 import { MarkdownText } from "../components/MarkdownText";
 import { useApp } from "../Services/AppContext";
-import { gerarTexto, identificarIngredientes } from "../Services/ia";
+import {
+  calcularMetas,
+  MacrosPorcao,
+  perfilFitCompleto,
+  receitaEhFit,
+} from "../Services/fit";
+import { gerarReceita as gerarReceitaIA, identificarIngredientes } from "../Services/ia";
 
 type IngredienteLocal = {
   nome: string;
@@ -39,6 +45,9 @@ export default function Geladeira() {
   const [modalConfirmar, setModalConfirmar] = useState(false);
   const [modalReceita, setModalReceita] = useState(false);
   const [receitaGerada, setReceitaGerada] = useState("");
+  const [nutricaoReceita, setNutricaoReceita] = useState<MacrosPorcao | null>(
+    null,
+  );
   const [gerando, setGerando] = useState(false);
   const [receitaSalva, setReceitaSalva] = useState(false);
 
@@ -100,6 +109,7 @@ export default function Geladeira() {
     setModalConfirmar(false);
     setGerando(true);
     setReceitaGerada("");
+    setNutricaoReceita(null);
     setReceitaSalva(false);
     setModalReceita(true);
 
@@ -125,10 +135,21 @@ export default function Geladeira() {
         : "";
       const nomeUsuario = perfil?.nome ? `para ${perfil.nome}` : "";
 
-      const prompt = `Você é um chef criativo. Crie uma receita deliciosa ${nomeUsuario} usando principalmente estes ingredientes: ${listaIngredientes}${listaVencer}${dietaInfo}${alergiaInfo}${nivelInfo}\nRefeição: ${refeicaoSessao}\n\nFormate a receita com: nome, tempo de preparo, ingredientes completos e modo de preparo passo a passo. Seja detalhado e motivador!`;
+      // Modo Fit: pede uma receita alinhada à meta diária, quando configurado
+      const fit = perfil?.fit;
+      const fitInfo =
+        fit && perfilFitCompleto(fit)
+          ? (() => {
+              const metas = calcularMetas(fit);
+              return `\nModo Fit: crie uma receita adequada a quem quer ${fit.objetivo === "perder" ? "perder peso" : fit.objetivo === "ganhar" ? "ganhar peso" : "manter o peso"} — meta diária de ${metas.metaKcal} kcal (proteína ${metas.proteinaG}g, carbo ${metas.carboG}g, gordura ${metas.gorduraG}g). Prefira uma porção com no máximo 35% da meta diária e pelo menos 20 g de proteína.`;
+            })()
+          : "";
 
-      const resultado = await gerarTexto(prompt);
-      setReceitaGerada(resultado);
+      const prompt = `Você é um chef criativo. Crie uma receita deliciosa ${nomeUsuario} usando principalmente estes ingredientes: ${listaIngredientes}${listaVencer}${dietaInfo}${alergiaInfo}${nivelInfo}${fitInfo}\nRefeição: ${refeicaoSessao}\n\nFormate a receita com: nome, tempo de preparo, ingredientes completos e modo de preparo passo a passo. Seja detalhado e motivador!`;
+
+      const resultado = await gerarReceitaIA(prompt);
+      setReceitaGerada(resultado.texto);
+      setNutricaoReceita(resultado.nutricao ?? null);
     } catch (e: any) {
       setReceitaGerada(`Erro ao gerar receita: ${e.message}`);
     } finally {
@@ -146,6 +167,7 @@ export default function Geladeira() {
       titulo,
       conteudo: receitaGerada,
       savedAt: new Date().toISOString(),
+      ...(nutricaoReceita ? { nutricao: nutricaoReceita } : {}),
     });
     setReceitaSalva(true);
     Alert.alert("✅ Salvo!", "Receita adicionada aos seus favoritos.");
@@ -156,9 +178,12 @@ export default function Geladeira() {
     const titulo =
       receitaGerada.split("\n")[0].replace(/[#*]/g, "").trim() ||
       "Receita";
+    const nutricaoTexto = nutricaoReceita
+      ? `\n\n📊 Por porção: ${nutricaoReceita.kcal} kcal · P ${nutricaoReceita.proteinaG}g · C ${nutricaoReceita.carboG}g · G ${nutricaoReceita.gorduraG}g`
+      : "";
     try {
       await Share.share({
-        message: `🍽️ ${titulo}\n\n${receitaGerada}\n\n— Compartilhado via Sobrou?`,
+        message: `🍽️ ${titulo}\n\n${receitaGerada}${nutricaoTexto}\n\n— Compartilhado via Sobrou?`,
         title: titulo,
       });
     } catch (e: any) {
@@ -374,7 +399,33 @@ export default function Geladeira() {
                 </Text>
               </View>
             ) : (
-              <MarkdownText text={receitaGerada} />
+              <>
+                {nutricaoReceita ? (
+                  <View style={styles.nutricaoCard}>
+                    <View style={styles.nutricaoTopo}>
+                      <Text style={styles.nutricaoTitulo}>
+                        📊 Por porção · {nutricaoReceita.kcal} kcal
+                      </Text>
+                      {perfil?.fit &&
+                      perfilFitCompleto(perfil.fit) &&
+                      receitaEhFit(
+                        nutricaoReceita,
+                        calcularMetas(perfil.fit),
+                      ) ? (
+                        <View style={styles.seloFit}>
+                          <Text style={styles.seloFitTexto}>💪 Fit</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.nutricaoMacros}>
+                      Proteína {nutricaoReceita.proteinaG}g · Carbo{" "}
+                      {nutricaoReceita.carboG}g · Gordura{" "}
+                      {nutricaoReceita.gorduraG}g
+                    </Text>
+                  </View>
+                ) : null}
+                <MarkdownText text={receitaGerada} />
+              </>
             )}
           </ScrollView>
 
@@ -542,6 +593,29 @@ const styles = StyleSheet.create({
   receitaScroll: { flex: 1 },
   loadingBox: { alignItems: "center", paddingTop: 80, gap: 16 },
   loadingText: { color: "#888", fontSize: 15 },
+  nutricaoCard: {
+    backgroundColor: "#1a3d1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+  },
+  nutricaoTopo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  nutricaoTitulo: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  nutricaoMacros: { color: "#aaa", fontSize: 13, marginTop: 6 },
+  seloFit: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  seloFitTexto: { color: "#fff", fontSize: 12, fontWeight: "700" },
   modalFooter: {
     padding: 16,
     paddingBottom: Platform.OS === "ios" ? 32 : 16,

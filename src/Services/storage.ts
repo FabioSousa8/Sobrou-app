@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { MacrosPorcao, PerfilFit } from "./fit";
 
 export type PerfilUsuario = {
   nome: string;
@@ -7,6 +8,8 @@ export type PerfilUsuario = {
   nivel: string;
   refeicaoPreferida: string;
   comidasFavoritas: string;
+  /** Modo Fit — opcional; ausente em perfis antigos e enquanto incompleto. */
+  fit?: PerfilFit;
 };
 
 export type ReceitaSalva = {
@@ -16,6 +19,8 @@ export type ReceitaSalva = {
   savedAt: string;
   nota?: number;
   comentario?: string;
+  /** Macros estimados por porção, quando a IA devolveu. */
+  nutricao?: MacrosPorcao;
 };
 
 const KEYS = {
