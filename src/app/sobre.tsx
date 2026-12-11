@@ -12,10 +12,10 @@ const FUNCIONALIDADES = [
   "Perfil com dieta e alergias",
   "Modo Fit com metas calóricas e macros",
   "Receitas quase lá + lista de compras",
+  "Histórico e estatísticas de cozinha",
 ];
 
 const EM_BREVE = [
-  "Histórico e estatísticas de cozinha",
   "Receitas por voz",
   "Modo offline com receitas salvas",
 ];
