@@ -46,6 +46,7 @@ export default function Geladeira() {
   const {
     perfil,
     salvarFavorito,
+    registrarNoHistorico,
     refeicaoSessao,
     setRefeicaoSessao,
     adicionarCompras,
@@ -68,6 +69,9 @@ export default function Geladeira() {
   );
   const [gerando, setGerando] = useState(false);
   const [receitaSalva, setReceitaSalva] = useState(false);
+  // A receita completa atual já foi registrada no histórico ("Fiz essa
+  // receita")? Evita duplicar a mesma receita sem nova ação do usuário.
+  const [receitaRegistrada, setReceitaRegistrada] = useState(false);
 
   // Opções de receita: a geração agora devolve 3 opções e o usuário
   // escolhe uma para ver a receita completa.
@@ -198,6 +202,7 @@ export default function Geladeira() {
     setReceitaGerada("");
     setNutricaoReceita(null);
     setReceitaSalva(false);
+    setReceitaRegistrada(false);
     setOpcoes(null);
     setErroOpcoes("");
     setMostrandoOpcoes(true);
@@ -226,6 +231,7 @@ export default function Geladeira() {
     setReceitaGerada("");
     setNutricaoReceita(null);
     setReceitaSalva(false);
+    setReceitaRegistrada(false);
 
     try {
       let resultado = await gerarReceitaIA(montarPromptReceita(opcao.titulo));
@@ -305,6 +311,30 @@ export default function Geladeira() {
     });
     setReceitaSalva(true);
     Alert.alert("✅ Salvo!", "Receita adicionada aos seus favoritos.");
+  };
+
+  /**
+   * Registra a receita no histórico. O registro é uma ação explícita do
+   * usuário ("Fiz essa receita"), não automática ao gerar: o histórico
+   * deve refletir o que ele realmente cozinhou, sem duplicar a mesma
+   * receita gerada — o botão desabilita após registrar.
+   */
+  const handleFizReceita = async () => {
+    if (!receitaGerada || receitaRegistrada) return;
+    const titulo =
+      receitaGerada.split("\n")[0].replace(/[#*]/g, "").trim() ||
+      "Receita sem título";
+    await registrarNoHistorico({
+      titulo,
+      ingredientes: [...ingredientes.map((i) => i.nome), ...vencer],
+      refeicao: refeicaoSessao,
+      ...(nutricaoReceita ? { nutricao: nutricaoReceita } : {}),
+    });
+    setReceitaRegistrada(true);
+    Alert.alert(
+      "🍳 Registrada!",
+      "Receita adicionada ao seu histórico. Veja as estatísticas na aba Histórico.",
+    );
   };
 
   const handleCompartilhar = async () => {
@@ -754,6 +784,20 @@ export default function Geladeira() {
 
           {!gerando && receitaGerada ? (
             <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={[
+                  styles.btnFizReceita,
+                  receitaRegistrada && styles.btnFizReceitaJa,
+                ]}
+                onPress={handleFizReceita}
+                disabled={receitaRegistrada}
+              >
+                <Text style={styles.btnFizReceitaText}>
+                  {receitaRegistrada
+                    ? "✅ Registrada no histórico"
+                    : "🍳 Fiz essa receita"}
+                </Text>
+              </TouchableOpacity>
               <View style={styles.botoesRow}>
                 <TouchableOpacity
                   style={styles.btnCompartilhar}
@@ -1016,6 +1060,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
   },
+  btnFizReceita: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 14,
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  btnFizReceitaJa: {
+    backgroundColor: "#1a3d1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+  },
+  btnFizReceitaText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   btnCompartilhar: {
     flex: 1,
     backgroundColor: "#1a1a1a",
