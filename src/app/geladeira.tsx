@@ -1,6 +1,7 @@
 // src/app/geladeira.tsx
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -24,7 +25,17 @@ import {
   perfilFitCompleto,
   receitaEhFit,
 } from "../Services/fit";
-import { gerarReceita as gerarReceitaIA, identificarIngredientes } from "../Services/ia";
+import {
+  contemAlergenico,
+  gerarOpcoesReceita as gerarOpcoesReceitaIA,
+  gerarQuaseLa as gerarQuaseLaIA,
+  gerarReceita as gerarReceitaIA,
+  identificarIngredientes,
+  infoAlergias,
+  infoDieta,
+  OpcaoReceita,
+  SugestaoQuaseLa,
+} from "../Services/ia";
 
 type IngredienteLocal = {
   nome: string;
@@ -32,8 +43,15 @@ type IngredienteLocal = {
 };
 
 export default function Geladeira() {
-  const { perfil, salvarFavorito, refeicaoSessao, setRefeicaoSessao } =
-    useApp();
+  const {
+    perfil,
+    salvarFavorito,
+    refeicaoSessao,
+    setRefeicaoSessao,
+    adicionarCompras,
+    paraGeladeira,
+    consumirParaGeladeira,
+  } = useApp();
 
   const [ingredientes, setIngredientes] = useState<IngredienteLocal[]>([]);
   const [vencer, setVencer] = useState<string[]>([]);
@@ -51,7 +69,37 @@ export default function Geladeira() {
   const [gerando, setGerando] = useState(false);
   const [receitaSalva, setReceitaSalva] = useState(false);
 
+  // Opções de receita: a geração agora devolve 3 opções e o usuário
+  // escolhe uma para ver a receita completa.
+  const [opcoes, setOpcoes] = useState<OpcaoReceita[] | null>(null);
+  const [mostrandoOpcoes, setMostrandoOpcoes] = useState(false);
+  const [erroOpcoes, setErroOpcoes] = useState("");
+
+  // "Quase lá": receitas a 1–3 ingredientes de distância
+  const [quaseLa, setQuaseLa] = useState<SugestaoQuaseLa[] | null>(null);
+  const [carregandoQuaseLa, setCarregandoQuaseLa] = useState(false);
+  const [erroQuaseLa, setErroQuaseLa] = useState("");
+  const [adicionadas, setAdicionadas] = useState<string[]>([]);
+
   const totalItens = ingredientes.length + vencer.length;
+
+  // Itens comprados que voltaram para a geladeira entram na lista local.
+  // O merge é adiado para um microtask para não chamar setState de forma
+  // síncrona dentro do efeito.
+  useEffect(() => {
+    if (paraGeladeira.length === 0) return;
+    const itens = paraGeladeira;
+    queueMicrotask(() => {
+      setIngredientes((atuais) => {
+        const nomes = new Set(atuais.map((i) => i.nome.toLowerCase()));
+        const novos = itens
+          .filter((n) => !nomes.has(n.toLowerCase()))
+          .map((nome) => ({ nome, quantidade: "médio" }));
+        return [...atuais, ...novos];
+      });
+      consumirParaGeladeira();
+    });
+  }, [paraGeladeira, consumirParaGeladeira]);
 
   const adicionarManual = () => {
     const nome = inputManual.trim();
@@ -105,55 +153,141 @@ export default function Geladeira() {
     }
   };
 
-  const gerarReceita = async () => {
+  /** Monta o prompt da receita completa, com o contexto do perfil. */
+  const montarPromptReceita = (
+    opcaoTitulo?: string,
+    reforcoAlergia?: string,
+  ) => {
+    const listaIngredientes = ingredientes
+      .map((i) => `${i.nome} (${i.quantidade})`)
+      .join(", ");
+
+    const listaVencer = vencer.length
+      ? `\nIngredientes perto do vencimento (priorizar): ${vencer.join(", ")}`
+      : "";
+
+    const nivelInfo = perfil?.nivel
+      ? `\nNível na cozinha: ${perfil.nivel}`
+      : "";
+    const nomeUsuario = perfil?.nome ? `para ${perfil.nome}` : "";
+
+    // Modo Fit: pede uma receita alinhada à meta diária, quando configurado
+    const fit = perfil?.fit;
+    const fitInfo =
+      fit && perfilFitCompleto(fit)
+        ? (() => {
+            const metas = calcularMetas(fit);
+            return `\nModo Fit: crie uma receita adequada a quem quer ${fit.objetivo === "perder" ? "perder peso" : fit.objetivo === "ganhar" ? "ganhar peso" : "manter o peso"} — meta diária de ${metas.metaKcal} kcal (proteína ${metas.proteinaG}g, carbo ${metas.carboG}g, gordura ${metas.gorduraG}g). Prefira uma porção com no máximo 35% da meta diária e pelo menos 20 g de proteína.`;
+          })()
+        : "";
+
+    const escolha = opcaoTitulo
+      ? `\nReceita escolhida: ${opcaoTitulo}\nCrie a receita completa dessa opção.`
+      : "";
+    const reforco = reforcoAlergia
+      ? `\nATENÇÃO: NÃO use ${reforcoAlergia} nem nenhum derivado em nenhuma parte da receita.`
+      : "";
+
+    return `Você é um chef criativo. Crie uma receita deliciosa ${nomeUsuario} usando principalmente estes ingredientes: ${listaIngredientes}${listaVencer}${infoDieta(perfil)}${infoAlergias(perfil)}${nivelInfo}${fitInfo}${escolha}${reforco}\nRefeição: ${refeicaoSessao}\n\nFormate a receita com: nome, tempo de preparo, ingredientes completos e modo de preparo passo a passo. Seja detalhado e motivador!`;
+  };
+
+  /** Passo 1: busca 3 opções de receita para o usuário escolher. */
+  const buscarOpcoes = async () => {
     setModalConfirmar(false);
     setGerando(true);
     setReceitaGerada("");
     setNutricaoReceita(null);
     setReceitaSalva(false);
+    setOpcoes(null);
+    setErroOpcoes("");
+    setMostrandoOpcoes(true);
     setModalReceita(true);
 
     try {
-      const listaIngredientes = ingredientes
-        .map((i) => `${i.nome} (${i.quantidade})`)
-        .join(", ");
+      const resultado = await gerarOpcoesReceitaIA({
+        ingredientes: ingredientes.map((i) => i.nome),
+        vencer,
+        refeicao: refeicaoSessao,
+        perfil: perfil ?? null,
+      });
+      setOpcoes(resultado);
+    } catch (e: any) {
+      setOpcoes([]);
+      setErroOpcoes(e.message || "Não foi possível buscar opções.");
+    } finally {
+      setGerando(false);
+    }
+  };
 
-      const listaVencer = vencer.length
-        ? `\nIngredientes perto do vencimento (priorizar): ${vencer.join(", ")}`
-        : "";
+  /** Passo 2: gera a receita completa da opção escolhida. */
+  const gerarReceitaCompleta = async (opcao: OpcaoReceita) => {
+    setMostrandoOpcoes(false);
+    setGerando(true);
+    setReceitaGerada("");
+    setNutricaoReceita(null);
+    setReceitaSalva(false);
 
-      const dietaInfo = perfil?.dietas?.length
-        ? `\nDieta: ${perfil.dietas.join(", ")}`
-        : "";
-
-      const alergiaInfo = perfil?.alergias?.length
-        ? `\nAlergias (EVITAR): ${perfil.alergias.join(", ")}`
-        : "";
-
-      const nivelInfo = perfil?.nivel
-        ? `\nNível na cozinha: ${perfil.nivel}`
-        : "";
-      const nomeUsuario = perfil?.nome ? `para ${perfil.nome}` : "";
-
-      // Modo Fit: pede uma receita alinhada à meta diária, quando configurado
-      const fit = perfil?.fit;
-      const fitInfo =
-        fit && perfilFitCompleto(fit)
-          ? (() => {
-              const metas = calcularMetas(fit);
-              return `\nModo Fit: crie uma receita adequada a quem quer ${fit.objetivo === "perder" ? "perder peso" : fit.objetivo === "ganhar" ? "ganhar peso" : "manter o peso"} — meta diária de ${metas.metaKcal} kcal (proteína ${metas.proteinaG}g, carbo ${metas.carboG}g, gordura ${metas.gorduraG}g). Prefira uma porção com no máximo 35% da meta diária e pelo menos 20 g de proteína.`;
-            })()
-          : "";
-
-      const prompt = `Você é um chef criativo. Crie uma receita deliciosa ${nomeUsuario} usando principalmente estes ingredientes: ${listaIngredientes}${listaVencer}${dietaInfo}${alergiaInfo}${nivelInfo}${fitInfo}\nRefeição: ${refeicaoSessao}\n\nFormate a receita com: nome, tempo de preparo, ingredientes completos e modo de preparo passo a passo. Seja detalhado e motivador!`;
-
-      const resultado = await gerarReceitaIA(prompt);
+    try {
+      let resultado = await gerarReceitaIA(montarPromptReceita(opcao.titulo));
+      // Rede de segurança: se a receita completa mencionar um alergênico
+      // do perfil (a lista de opções já filtra, mas o texto completo pode
+      // trazer um ingrediente que a descrição curta não citava), descarta
+      // e tenta de novo com o aviso reforçado. Se persistir, não exibe.
+      const alergias = perfil?.alergias ?? [];
+      let alergenico =
+        alergias.length > 0
+          ? contemAlergenico(resultado.texto, alergias)
+          : null;
+      if (alergenico) {
+        resultado = await gerarReceitaIA(
+          montarPromptReceita(opcao.titulo, alergenico),
+        );
+        alergenico =
+          alergias.length > 0
+            ? contemAlergenico(resultado.texto, alergias)
+            : null;
+      }
+      if (alergenico) {
+        setReceitaGerada(
+          `A receita gerada continha ${alergenico}, que está na sua lista de alergias, e foi descartada por segurança. Tente gerar novamente.`,
+        );
+        setNutricaoReceita(null);
+        return;
+      }
       setReceitaGerada(resultado.texto);
       setNutricaoReceita(resultado.nutricao ?? null);
     } catch (e: any) {
       setReceitaGerada(`Erro ao gerar receita: ${e.message}`);
     } finally {
       setGerando(false);
+    }
+  };
+
+  const buscarQuaseLa = async () => {
+    if (totalItens === 0) return;
+    setCarregandoQuaseLa(true);
+    setErroQuaseLa("");
+    try {
+      const disponiveis = [
+        ...ingredientes.map((i) => i.nome),
+        ...vencer,
+      ];
+      const sugestoes = await gerarQuaseLaIA({ disponiveis, perfil });
+      setQuaseLa(sugestoes);
+    } catch (e: any) {
+      setQuaseLa([]);
+      setErroQuaseLa(e.message || "Não foi possível buscar sugestões.");
+    } finally {
+      setCarregandoQuaseLa(false);
+    }
+  };
+
+  const handleQueroFazer = async (sugestao: SugestaoQuaseLa) => {
+    const adicionados = await adicionarCompras(sugestao.faltam, sugestao.nome);
+    if (adicionados > 0 || sugestao.faltam.length > 0) {
+      setAdicionadas((atual) =>
+        atual.includes(sugestao.nome) ? atual : [...atual, sugestao.nome]
+      );
     }
   };
 
@@ -313,6 +447,106 @@ export default function Geladeira() {
           )}
         </View>
 
+        {/* ─── Quase lá ─── */}
+        <Text style={styles.secaoTitulo}>✨ Quase lá</Text>
+        <Text style={styles.secaoSub}>
+          Receitas que você faria comprando só mais 1, 2 ou 3 ingredientes
+        </Text>
+
+        {totalItens === 0 ? (
+          <Text style={styles.vazio}>
+            Adicione ingredientes acima para ver sugestões.
+          </Text>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={styles.btnQuaseLa}
+              onPress={buscarQuaseLa}
+              disabled={carregandoQuaseLa}
+            >
+              {carregandoQuaseLa ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.btnQuaseLaTexto}>
+                  🔍 Ver receitas quase lá
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            {erroQuaseLa ? (
+              <Text style={styles.erro}>{erroQuaseLa}</Text>
+            ) : null}
+
+            {quaseLa !== null && !carregandoQuaseLa && quaseLa.length === 0 ? (
+              <Text style={styles.vazio}>
+                Nenhuma sugestão por enquanto — tente adicionar mais
+                ingredientes.
+              </Text>
+            ) : null}
+
+            {quaseLa?.map((sugestao) => {
+              const jaAdicionada = adicionadas.includes(sugestao.nome);
+              const ehFit =
+                sugestao.nutricao &&
+                perfil?.fit &&
+                perfilFitCompleto(perfil.fit) &&
+                receitaEhFit(
+                  sugestao.nutricao,
+                  calcularMetas(perfil.fit),
+                );
+              return (
+                <View key={sugestao.nome} style={styles.cardQuaseLa}>
+                  <View style={styles.quaseLaTopo}>
+                    <Text style={styles.quaseLaNome}>{sugestao.nome}</Text>
+                    {ehFit ? (
+                      <View style={styles.seloFit}>
+                        <Text style={styles.seloFitTexto}>💪 Fit</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.quaseLaTem}>
+                    ✅ Você tem: {sugestao.tem.join(", ")}
+                  </Text>
+                  <Text style={styles.quaseLaFalta}>
+                    🛒 Falta: {sugestao.faltam.join(", ")}
+                  </Text>
+                  {sugestao.nutricao ? (
+                    <Text style={styles.quaseLaNutricao}>
+                      📊 Por porção: {sugestao.nutricao.kcal} kcal · P{" "}
+                      {sugestao.nutricao.proteinaG}g · C{" "}
+                      {sugestao.nutricao.carboG}g · G{" "}
+                      {sugestao.nutricao.gorduraG}g
+                    </Text>
+                  ) : null}
+                  {jaAdicionada ? (
+                    <View style={styles.quaseLaAdicionada}>
+                      <Text style={styles.quaseLaAdicionadaTexto}>
+                        ✅ Na lista de compras
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => router.replace("/compras" as any)}
+                      >
+                        <Text style={styles.quaseLaVerLista}>
+                          Ver lista →
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.btnQueroFazer}
+                      onPress={() => handleQueroFazer(sugestao)}
+                    >
+                      <Text style={styles.btnQueroFazerTexto}>
+                        Quero fazer — adicionar falta à lista
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              );
+            })}
+          </>
+        )}
+
         <View style={{ height: 120 }} />
       </ScrollView>
 
@@ -364,9 +598,9 @@ export default function Geladeira() {
             ))}
             <TouchableOpacity
               style={styles.btnConfirmar}
-              onPress={gerarReceita}
+              onPress={buscarOpcoes}
             >
-              <Text style={styles.btnConfirmarText}>Gerar agora ✨</Text>
+              <Text style={styles.btnConfirmarText}>Gerar opções ✨</Text>
             </TouchableOpacity>
           </View>
         </Pressable>
@@ -381,7 +615,9 @@ export default function Geladeira() {
       >
         <View style={styles.modalFullScreen}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalHeaderText}>✨ Sua Receita</Text>
+            <Text style={styles.modalHeaderText}>
+              {mostrandoOpcoes ? "✨ Escolha uma receita" : "✨ Sua Receita"}
+            </Text>
             <TouchableOpacity onPress={() => setModalReceita(false)}>
               <Text style={styles.fechar}>✕</Text>
             </TouchableOpacity>
@@ -395,11 +631,98 @@ export default function Geladeira() {
               <View style={styles.loadingBox}>
                 <ActivityIndicator size="large" color="#4CAF50" />
                 <Text style={styles.loadingText}>
-                  Criando sua receita com IA...
+                  {mostrandoOpcoes
+                    ? "Buscando opções de receita..."
+                    : "Criando sua receita com IA..."}
                 </Text>
               </View>
+            ) : mostrandoOpcoes ? (
+              <>
+                {erroOpcoes ? (
+                  <Text style={styles.erro}>{erroOpcoes}</Text>
+                ) : null}
+
+                {opcoes !== null && opcoes.length === 0 && !erroOpcoes ? (
+                  <Text style={styles.vazio}>
+                    Nenhuma opção por enquanto — as sugestões podem ter
+                    contido ingredientes da sua lista de alergias e foram
+                    descartadas. Tente gerar novamente.
+                  </Text>
+                ) : null}
+
+                {opcoes?.map((opcao) => {
+                  const ehFit =
+                    opcao.nutricao &&
+                    perfil?.fit &&
+                    perfilFitCompleto(perfil.fit) &&
+                    receitaEhFit(
+                      opcao.nutricao,
+                      calcularMetas(perfil.fit),
+                    );
+                  return (
+                    <TouchableOpacity
+                      key={opcao.titulo}
+                      style={styles.cardQuaseLa}
+                      onPress={() => gerarReceitaCompleta(opcao)}
+                    >
+                      <View style={styles.quaseLaTopo}>
+                        <Text style={styles.quaseLaNome}>
+                          {opcao.titulo}
+                        </Text>
+                        {ehFit ? (
+                          <View style={styles.seloFit}>
+                            <Text style={styles.seloFitTexto}>💪 Fit</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {opcao.descricao ? (
+                        <Text style={styles.opcaoDescricao}>
+                          {opcao.descricao}
+                        </Text>
+                      ) : null}
+                      {opcao.tempo ? (
+                        <Text style={styles.opcaoTempo}>
+                          ⏱️ {opcao.tempo}
+                        </Text>
+                      ) : null}
+                      {opcao.nutricao ? (
+                        <Text style={styles.quaseLaNutricao}>
+                          📊 Por porção: {opcao.nutricao.kcal} kcal · P{" "}
+                          {opcao.nutricao.proteinaG}g · C{" "}
+                          {opcao.nutricao.carboG}g · G{" "}
+                          {opcao.nutricao.gorduraG}g
+                        </Text>
+                      ) : null}
+                      <Text style={styles.opcaoCta}>
+                        Ver receita completa →
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {opcoes !== null ? (
+                  <TouchableOpacity
+                    style={styles.btnQuaseLa}
+                    onPress={buscarOpcoes}
+                  >
+                    <Text style={styles.btnQuaseLaTexto}>
+                      🔄 Gerar outras opções
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
             ) : (
               <>
+                {opcoes !== null ? (
+                  <TouchableOpacity
+                    style={styles.btnVoltarOpcoes}
+                    onPress={() => setMostrandoOpcoes(true)}
+                  >
+                    <Text style={styles.btnVoltarOpcoesTexto}>
+                      ← Ver outras opções
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
                 {nutricaoReceita ? (
                   <View style={styles.nutricaoCard}>
                     <View style={styles.nutricaoTopo}>
@@ -523,6 +846,73 @@ const styles = StyleSheet.create({
   tagVencer: { borderColor: "#FF9800" },
   tagText: { color: "#ddd", fontSize: 13 },
   vazio: { color: "#555", fontSize: 13, fontStyle: "italic" },
+  erro: { color: "#ff6b6b", fontSize: 13, marginTop: 8 },
+  btnQuaseLa: {
+    backgroundColor: "#1a1a1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 14,
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  btnQuaseLaTexto: { color: "#4CAF50", fontSize: 15, fontWeight: "700" },
+  cardQuaseLa: {
+    backgroundColor: "#1a1a1a",
+    borderWidth: 1,
+    borderColor: "#333",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 10,
+  },
+  quaseLaTopo: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
+  },
+  quaseLaNome: { color: "#fff", fontSize: 16, fontWeight: "700", flex: 1 },
+  quaseLaTem: { color: "#aaa", fontSize: 13, lineHeight: 19 },
+  quaseLaFalta: {
+    color: "#FFB74D",
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  quaseLaNutricao: { color: "#888", fontSize: 12, marginTop: 6 },
+  opcaoDescricao: { color: "#ccc", fontSize: 14, lineHeight: 20 },
+  opcaoTempo: { color: "#888", fontSize: 13, marginTop: 6 },
+  opcaoCta: {
+    color: "#4CAF50",
+    fontSize: 14,
+    fontWeight: "700",
+    marginTop: 10,
+  },
+  btnVoltarOpcoes: { marginBottom: 12 },
+  btnVoltarOpcoesTexto: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
+  btnQueroFazer: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 12,
+    alignItems: "center",
+    marginTop: 12,
+  },
+  btnQueroFazerTexto: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  quaseLaAdicionada: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 12,
+    backgroundColor: "#1a3d1a",
+    borderWidth: 1,
+    borderColor: "#4CAF50",
+    borderRadius: 12,
+    padding: 12,
+  },
+  quaseLaAdicionadaTexto: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  quaseLaVerLista: { color: "#4CAF50", fontSize: 14, fontWeight: "700" },
   footer: {
     position: "absolute",
     bottom: 0,

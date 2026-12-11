@@ -23,10 +23,21 @@ export type ReceitaSalva = {
   nutricao?: MacrosPorcao;
 };
 
+/** Item da lista de compras — nasce de um "Quero fazer" de "Quase lá". */
+export type ItemCompra = {
+  id: string;
+  nome: string;
+  comprado: boolean;
+  /** Nome da receita que motivou a compra, quando houver. */
+  origem?: string;
+  adicionadoEm: string;
+};
+
 const KEYS = {
   PERFIL: "@salvaalmoco:perfil",
   ONBOARDING: "@salvaalmoco:onboarding",
   FAVORITOS: "@salvaalmoco:favoritos",
+  COMPRAS: "@salvaalmoco:compras",
   API_KEY: "@salvaalmoco:gemini_key",
 };
 
@@ -64,10 +75,22 @@ export async function resetarApp(): Promise<void> {
     KEYS.PERFIL,
     KEYS.ONBOARDING,
     KEYS.FAVORITOS,
+    KEYS.COMPRAS,
     KEYS.API_KEY,
     CHAVE_PERFIL_LEGADO,
     CHAVE_ONBOARDING_LEGADO,
   ]);
+}
+
+export async function salvarComprasStorage(
+  compras: ItemCompra[],
+): Promise<void> {
+  await AsyncStorage.setItem(KEYS.COMPRAS, JSON.stringify(compras));
+}
+
+export async function carregarComprasStorage(): Promise<ItemCompra[]> {
+  const raw = await AsyncStorage.getItem(KEYS.COMPRAS);
+  return raw ? JSON.parse(raw) : [];
 }
 
 export async function salvarFavoritosStorage(

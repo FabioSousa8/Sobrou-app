@@ -11,10 +11,10 @@ const FUNCIONALIDADES = [
   "Adicionar anotações às receitas",
   "Perfil com dieta e alergias",
   "Modo Fit com metas calóricas e macros",
+  "Receitas quase lá + lista de compras",
 ];
 
 const EM_BREVE = [
-  "Lista de compras automática",
   "Histórico e estatísticas de cozinha",
   "Receitas por voz",
   "Modo offline com receitas salvas",
@@ -49,7 +49,7 @@ export default function Sobre() {
         <View style={styles.techCard}>
           <Ionicons name="sparkles" size={20} color="#4CAF50" />
           <View style={{ flex: 1 }}>
-            <Text style={styles.techNome}>Google Gemini 2.0 Flash</Text>
+            <Text style={styles.techNome}>Google Gemini 3.8 Flash</Text>
             <Text style={styles.techDesc}>
               Modelo de IA generativa de última geração para criação de receitas
               criativas e identificação de ingredientes por foto.
