@@ -9,15 +9,18 @@ import {
 import {
   carregarComprasStorage,
   carregarFavoritosStorage,
+  carregarHistoricoStorage,
   carregarPerfil,
+  EntradaHistorico,
   ItemCompra,
   PerfilUsuario,
   ReceitaSalva,
   salvarComprasStorage,
   salvarFavoritosStorage,
+  salvarHistoricoStorage,
 } from "./storage";
 
-export type { ItemCompra, ReceitaSalva };
+export type { EntradaHistorico, ItemCompra, ReceitaSalva };
 
 export type Ingrediente = {
   nome: string;
@@ -38,8 +41,13 @@ export type AppState = {
   refeicaoSessao: string;
   setRefeicaoSessao: (v: string) => void;
 
-  historico: string[];
-  setHistorico: (v: string[]) => void;
+  /** Histórico de receitas feitas (mais recentes primeiro). */
+  historico: EntradaHistorico[];
+  /** Registra uma receita como feita. Sem id/data: são gerados aqui. */
+  registrarNoHistorico: (
+    entrada: Omit<EntradaHistorico, "id" | "registradaEm">,
+  ) => Promise<void>;
+  limparHistorico: () => Promise<void>;
 
   favoritos: ReceitaSalva[];
   salvarFavorito: (r: ReceitaSalva) => Promise<void>;
@@ -77,7 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [vencer, setVencer] = useState<string[]>([]);
   const [tempo, setTempo] = useState("30");
   const [refeicaoSessao, setRefeicaoSessao] = useState("almoço");
-  const [historico, setHistorico] = useState<string[]>([]);
+  const [historico, setHistorico] = useState<EntradaHistorico[]>([]);
   const [favoritos, setFavoritos] = useState<ReceitaSalva[]>([]);
   const [compras, setCompras] = useState<ItemCompra[]>([]);
   const [paraGeladeira, setParaGeladeira] = useState<string[]>([]);
@@ -88,13 +96,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       carregarPerfil(),
       carregarFavoritosStorage(),
       carregarComprasStorage(),
-    ]).then(([p, favs, comp]) => {
+      carregarHistoricoStorage(),
+    ]).then(([p, favs, comp, hist]) => {
       if (p) {
         setPerfilState(p);
         setRefeicaoSessao(p.refeicaoPreferida || "almoço");
       }
       setFavoritos(favs);
       setCompras(comp);
+      setHistorico(hist);
       setPerfilCarregado(true);
     });
   }, []);
@@ -193,6 +203,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setParaGeladeira([]);
   }
 
+  async function registrarNoHistorico(
+    entrada: Omit<EntradaHistorico, "id" | "registradaEm">,
+  ): Promise<void> {
+    const nova: EntradaHistorico = {
+      ...entrada,
+      id: Date.now().toString(),
+      registradaEm: new Date().toISOString(),
+    };
+    const novaLista = [nova, ...historico];
+    setHistorico(novaLista);
+    await salvarHistoricoStorage(novaLista);
+  }
+
+  async function limparHistorico(): Promise<void> {
+    setHistorico([]);
+    await salvarHistoricoStorage([]);
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -208,7 +236,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refeicaoSessao,
         setRefeicaoSessao,
         historico,
-        setHistorico,
+        registrarNoHistorico,
+        limparHistorico,
         favoritos,
         salvarFavorito,
         removerFavorito,

@@ -161,6 +161,15 @@ function Abas() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="historico"
+        options={{
+          title: "Histórico",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="stats-chart-outline" size={size} color={color as string | undefined} />
+          ),
+        }}
+      />
     </Tabs>
   );
 }

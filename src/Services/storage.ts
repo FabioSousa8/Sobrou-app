@@ -33,11 +33,26 @@ export type ItemCompra = {
   adicionadoEm: string;
 };
 
+/**
+ * Entrada do histórico de cozinha — uma receita que o usuário marcou
+ * como feita ("Fiz essa receita"). Registra os ingredientes que estavam
+ * na geladeira no momento e os macros estimados, quando a IA devolveu.
+ */
+export type EntradaHistorico = {
+  id: string;
+  titulo: string;
+  ingredientes: string[];
+  refeicao?: string;
+  nutricao?: MacrosPorcao;
+  registradaEm: string;
+};
+
 const KEYS = {
   PERFIL: "@salvaalmoco:perfil",
   ONBOARDING: "@salvaalmoco:onboarding",
   FAVORITOS: "@salvaalmoco:favoritos",
   COMPRAS: "@salvaalmoco:compras",
+  HISTORICO: "@salvaalmoco:historico",
   API_KEY: "@salvaalmoco:gemini_key",
 };
 
@@ -76,6 +91,7 @@ export async function resetarApp(): Promise<void> {
     KEYS.ONBOARDING,
     KEYS.FAVORITOS,
     KEYS.COMPRAS,
+    KEYS.HISTORICO,
     KEYS.API_KEY,
     CHAVE_PERFIL_LEGADO,
     CHAVE_ONBOARDING_LEGADO,
@@ -90,6 +106,19 @@ export async function salvarComprasStorage(
 
 export async function carregarComprasStorage(): Promise<ItemCompra[]> {
   const raw = await AsyncStorage.getItem(KEYS.COMPRAS);
+  return raw ? JSON.parse(raw) : [];
+}
+
+export async function salvarHistoricoStorage(
+  historico: EntradaHistorico[],
+): Promise<void> {
+  await AsyncStorage.setItem(KEYS.HISTORICO, JSON.stringify(historico));
+}
+
+export async function carregarHistoricoStorage(): Promise<
+  EntradaHistorico[]
+> {
+  const raw = await AsyncStorage.getItem(KEYS.HISTORICO);
   return raw ? JSON.parse(raw) : [];
 }
 
