@@ -17,7 +17,9 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { BotaoYouTube } from "../components/BotaoYouTube";
 import { MarkdownText } from "../components/MarkdownText";
+import { OuvirReceita } from "../components/OuvirReceita";
 import { useApp } from "../Services/AppContext";
 import {
   calcularMetas,
@@ -355,8 +357,17 @@ export default function Geladeira() {
     }
   };
 
-  const QUANTIDADES = ["pouco", "médio", "bastante"];
-  const REFEICOES = [
+  // Título da receita completa atual (primeira linha, sem Markdown) e se
+  // ela é uma receita de verdade — e não uma mensagem de erro/descartada,
+  // que não deve ser lida em voz alta nem virar busca no YouTube.
+  const tituloReceitaGerada =
+    receitaGerada.split("\n")[0].replace(/[#*]/g, "").trim();
+  const receitaValida =
+    receitaGerada.length > 0 &&
+    !receitaGerada.startsWith("Erro ao gerar receita") &&
+    !receitaGerada.startsWith("A receita gerada continha");
+
+  const QUANTIDADES = ["pouco", "médio", "bastante"];  const REFEICOES = [
     "Café da manhã",
     "Almoço",
     "Lanche",
@@ -777,6 +788,18 @@ export default function Geladeira() {
                     </Text>
                   </View>
                 ) : null}
+                {receitaValida ? (
+                  <View style={styles.acoesReceitaRow}>
+                    <OuvirReceita
+                      texto={receitaGerada}
+                      ativo={modalReceita && !mostrandoOpcoes && !gerando}
+                    />
+                    <BotaoYouTube
+                      titulo={tituloReceitaGerada}
+                      ativo={modalReceita && !mostrandoOpcoes && !gerando}
+                    />
+                  </View>
+                ) : null}
                 <MarkdownText text={receitaGerada} />
               </>
             )}
@@ -1043,6 +1066,7 @@ const styles = StyleSheet.create({
   },
   nutricaoTitulo: { color: "#fff", fontSize: 15, fontWeight: "700" },
   nutricaoMacros: { color: "#aaa", fontSize: 13, marginTop: 6 },
+  acoesReceitaRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
   seloFit: {
     backgroundColor: "#4CAF50",
     borderRadius: 999,

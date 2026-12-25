@@ -13,10 +13,11 @@ const FUNCIONALIDADES = [
   "Modo Fit com metas calóricas e macros",
   "Receitas quase lá + lista de compras",
   "Histórico e estatísticas de cozinha",
+  "Ouvir a receita em voz alta",
+  "Vídeo da receita no YouTube, quando existe",
 ];
 
 const EM_BREVE = [
-  "Receitas por voz",
   "Modo offline com receitas salvas",
 ];
 
