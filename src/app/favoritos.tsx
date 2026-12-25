@@ -12,7 +12,9 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { BotaoYouTube } from "../components/BotaoYouTube";
 import { MarkdownText } from "../components/MarkdownText";
+import { OuvirReceita } from "../components/OuvirReceita";
 import { ReceitaSalva, useApp } from "../Services/AppContext";
 
 // ─── Componente estrelas ───────────────────────────────────────────────────
@@ -240,6 +242,10 @@ export default function Favoritos() {
               {/* Texto da receita */}
               <View style={styles.secao}>
                 <Text style={styles.secaoLabel}>Receita completa</Text>
+                <View style={styles.acoesReceitaRow}>
+                  <OuvirReceita texto={receitaAberta.conteudo} />
+                  <BotaoYouTube titulo={receitaAberta.titulo} />
+                </View>
                 <MarkdownText text={receitaAberta.conteudo} />
               </View>
             </ScrollView>
@@ -364,6 +370,7 @@ const styles = StyleSheet.create({
   },
   btnSalvarComentarioText: { color: "#4CAF50", fontSize: 14, fontWeight: "600" },
   receitaTexto: { color: "#ddd", fontSize: 14, lineHeight: 26 },
+  acoesReceitaRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
   modalFooter: {
     padding: 16,
     paddingBottom: Platform.OS === "ios" ? 32 : 16,
